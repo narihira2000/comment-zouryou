@@ -715,9 +715,9 @@ const COMMENT_CONTROL = (comments) => {
     for (const i in comments) {
       const comment = comments[i];
       if (comment.commands === undefined) {
-        comment.commands = [];
+        comment.commands = cloneInto([], window);
       } else {
-        comment.commands = comment.commands.map((value) => value.toLowerCase());
+        comment.commands = cloneInto(comment.commands.map((value) => value.toLowerCase()), window);
       }
     }
     NG_LIST_COMMAND.forEach((NG) => {
