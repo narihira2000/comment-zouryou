@@ -494,6 +494,9 @@ function PLAYCOMMENT() {
     DRAW_ = true;
     function draw(timestamp) {
       if (DRAW_ === false) return;
+      if (!videoElement.paused) {
+          niconiComments.drawCanvas(Math.round(videoElement.currentTime * 100));
+      }
       niconiComments.drawCanvas(Math.round(videoElement.currentTime * 100));
       requestAnimationFrame(draw);
     }
