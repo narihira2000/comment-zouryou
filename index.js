@@ -492,12 +492,35 @@ function PLAYCOMMENT() {
     console.log(niconiComments);
 
     DRAW_ = true;
+    let lastDrawTime = 0;
+    let lastFrameTimestamp = 0;
+    let renderTime = 0;
     function draw(timestamp) {
       if (DRAW_ === false) return;
-      if (!videoElement.paused) {
-          niconiComments.drawCanvas(Math.round(videoElement.currentTime * 100));
+      if (!lastFrameTimestamp) {
+        lastFrameTimestamp = timestamp;
+        renderTime = videoElement.currentTime;
       }
-      niconiComments.drawCanvas(Math.round(videoElement.currentTime * 100));
+      const deltaFrame = (timestamp - lastFrameTimestamp) / 1000;
+      lastFrameTimestamp = timestamp;
+      if (!videoElement.paused) {
+        renderTime += deltaFrame;
+        const actualCurrent = videoElement.currentTime;
+        if (Math.abs(actualCurrent - renderTime) > 0.1) {
+          renderTime = actualCurrent;
+        }
+      } else {
+        renderTime = videoElement.currentTime;
+      }
+      const fpsValue = Number(document.getElementById("bar_fps").value) || 30;
+      const interval = 1000 / fpsValue;
+      if (!lastDrawTime) lastDrawTime = timestamp;
+      const elapsed = timestamp - lastDrawTime;
+      if (elapsed >= interval) {
+        lastDrawTime = timestamp - (elapsed % interval);
+        const vpos = renderTime * 100;
+        niconiComments.drawCanvas(vpos);
+      }
       requestAnimationFrame(draw);
     }
     requestAnimationFrame(draw);
