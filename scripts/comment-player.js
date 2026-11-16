@@ -46,6 +46,7 @@ function ADDCOMMENT(val, pos, mail) {
   });
 }
 let commentDrawTimer;
+let commentDrawCleanup;
 let commentUiTimer;
 let playbackGeneration = 0;
 
@@ -53,6 +54,8 @@ let playbackGeneration = 0;
 function stopCommentPlayback() {
   playbackGeneration++;
   DRAW_ = false;
+  commentDrawCleanup?.();
+  commentDrawCleanup = undefined;
   clearTimeout(commentDrawTimer);
   clearTimeout(commentUiTimer);
   clearInterval(list_interval);
@@ -139,21 +142,87 @@ function PLAYCOMMENT() {
 
     DRAW_ = true;
     const fpsInput = document.getElementById("bar_fps");
-    function draw() {
-      if (!DRAW_ || generation !== playbackGeneration) return;
-      const startedAt = performance.now();
-      if (videoElement?.isConnected && niconiComments) {
-        niconiComments.drawCanvas(Math.floor(videoElement.currentTime * 100));
-      }
-      const fps = Number(fpsInput.value);
-      const frameInterval = 1000 / (Number.isFinite(fps) && fps > 0 ? Math.min(fps, 120) : 30);
-      // 背景やPiPでの再生中も描画を続け、描画時間を待機時間に含める。
-      commentDrawTimer = setTimeout(
-        draw,
-        Math.max(0, frameInterval - (performance.now() - startedAt))
-      );
+    let animationFrame;
+    let scheduleGeneration = 0;
+    let clockVideo;
+    let waiting = false;
+    let renderTime = 0;
+    let lastFrameAt = performance.now();
+    let lastDrawAt;
+    const mediaEvents = ["pause", "playing", "waiting", "seeking", "seeked", "ratechange", "ended", "emptied"];
+    function resetClock(event) {
+      if (event?.type === "waiting") waiting = true;
+      if (["playing", "seeked", "emptied"].includes(event?.type)) waiting = false;
+      renderTime = clockVideo?.currentTime || 0;
+      lastFrameAt = performance.now();
     }
-    draw();
+    function bindVideo() {
+      if (clockVideo === videoElement) return;
+      mediaEvents.forEach((type) => clockVideo?.removeEventListener(type, resetClock));
+      clockVideo = videoElement;
+      waiting = false;
+      resetClock();
+      mediaEvents.forEach((type) => clockVideo?.addEventListener(type, resetClock));
+      if (niconiComments) {
+        niconiComments.video = document.getElementById("iscanvas").checked ? clockVideo : undefined;
+      }
+    }
+    function frameInterval() {
+      const fps = Number(fpsInput.value);
+      return 1000 / (Number.isFinite(fps) && fps > 0 ? Math.min(fps, 120) : 30);
+    }
+    function cancelScheduledDraw() {
+      scheduleGeneration++;
+      cancelAnimationFrame(animationFrame);
+      clearTimeout(commentDrawTimer);
+    }
+    function scheduleDraw() {
+      cancelScheduledDraw();
+      if (!DRAW_ || generation !== playbackGeneration) return;
+      const scheduledGeneration = scheduleGeneration;
+      const callback = () => {
+        if (scheduledGeneration !== scheduleGeneration) return;
+        draw(performance.now());
+      };
+      if (document.hidden) {
+        // 背景やPiPではrAFが停止してもタイマーで描画を継続する。
+        commentDrawTimer = setTimeout(callback, Math.max(1, frameInterval() - (performance.now() - lastDrawAt)));
+      } else {
+        animationFrame = requestAnimationFrame(callback);
+      }
+    }
+    function draw(now) {
+      if (!DRAW_ || generation !== playbackGeneration) return;
+      bindVideo();
+      const delta = Math.max(0, now - lastFrameAt) / 1000;
+      lastFrameAt = now;
+      if (clockVideo?.isConnected) {
+        const actual = clockVideo.currentTime;
+        const rate = clockVideo.playbackRate;
+        if (clockVideo.paused || clockVideo.ended || clockVideo.seeking || waiting || clockVideo.readyState < 3) {
+          renderTime = actual;
+        } else {
+          // 100ms刻みのcurrentTimeを補間し、外挿は再生時間の100ms分までに制限する。
+          renderTime = Math.max(actual, Math.min(renderTime + delta * rate, actual + 0.1));
+          if (Number.isFinite(clockVideo.duration)) renderTime = Math.min(renderTime, clockVideo.duration);
+        }
+      }
+      const interval = frameInterval();
+      const elapsed = now - lastDrawAt;
+      if (lastDrawAt === undefined || elapsed + 0.000001 >= interval) {
+        // 端数を保持し、高リフレッシュレート環境で設定FPSを落とさない。
+        lastDrawAt = lastDrawAt === undefined ? now : lastDrawAt + Math.floor((elapsed + 0.000001) / interval) * interval;
+        if (clockVideo?.isConnected && niconiComments) niconiComments.drawCanvas(renderTime * 100);
+      }
+      scheduleDraw();
+    }
+    document.addEventListener("visibilitychange", scheduleDraw);
+    commentDrawCleanup = () => {
+      cancelScheduledDraw();
+      document.removeEventListener("visibilitychange", scheduleDraw);
+      mediaEvents.forEach((type) => clockVideo?.removeEventListener(type, resetClock));
+    };
+    draw(performance.now());
 
     console.log(videoElement);
     syncCommentVisibility();
