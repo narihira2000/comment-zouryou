@@ -155,9 +155,9 @@ async function LOADCOMMENT(mode) {
       status: response.status,
       headers: response.headers,
       json: async () => {
-        const data = await response.json();
+        const data = await response.text();
         checkLoad();
-        return data;
+        return JSON.parse(data);
       },
       text: async () => {
         const data = await response.text();

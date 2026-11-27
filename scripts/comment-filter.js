@@ -28,6 +28,10 @@ const COMMENT_CONTROL = (comments) => {
     let premium_filter = document.getElementById("premium_filter");
 
     console.log(ng_score);
+    comments = Array.from(comments, (comment) => ({
+      ...comment,
+      commands: Array.from(comment.commands ?? [], (value) => value.toLowerCase()),
+    }));
     for (const i in comments) {
       const comment = comments[i];
       if (comment.commands === undefined) {
